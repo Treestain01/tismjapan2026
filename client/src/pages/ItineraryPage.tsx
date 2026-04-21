@@ -83,7 +83,7 @@ export function ItineraryPage() {
 
         {days && (
           <div className="space-y-4">
-            {days.map(day => {
+            {[...days].sort((a, b) => a.day - b.day).map(day => {
               const dayLocations = locations?.filter(l => day.locationIds.includes(l.id)) ?? [];
               const sortedEvents = day.events
                 ? [...day.events].sort((a, b) => a.time.localeCompare(b.time))

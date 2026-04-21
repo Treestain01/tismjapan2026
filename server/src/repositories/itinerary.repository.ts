@@ -27,7 +27,8 @@ function rowToItineraryDay(
 }
 
 async function jsonFindAll(): Promise<ItineraryDay[]> {
-  return JSON.parse(readFileSync(JSON_PATH, 'utf-8')) as ItineraryDay[];
+  const all = JSON.parse(readFileSync(JSON_PATH, 'utf-8')) as ItineraryDay[];
+  return all.slice().sort((a, b) => a.day - b.day);
 }
 
 async function jsonFindByDay(day: number): Promise<ItineraryDay | undefined> {
