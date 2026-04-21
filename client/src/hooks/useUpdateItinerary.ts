@@ -37,7 +37,11 @@ export function useUpdateItinerary() {
       }
 
       // 2. Reconcile each target day. Fetch existing itinerary once as
-      //    source of truth for create-vs-update decision.
+      //    source of truth for create-vs-update decision. A concurrent
+      //    mutation between this fetch and the subsequent write would
+      //    surface as an update/create mismatch (404 or "already exists")
+      //    and bubble up as an error toast — acceptable for this
+      //    single-user personal app; retry converges.
       const existingDays = await fetchItinerary();
       const existingDayNumbers = new Set(existingDays.map(d => d.day));
 

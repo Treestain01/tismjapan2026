@@ -495,8 +495,11 @@ export function EditItineraryPage() {
           events: snap.events,
         });
       } else if (snap.removeLocIds.size > 0 && snap.existing) {
-        // Strip-only day: remove the location IDs, keep existing events and
-        // title/city untouched.
+        // Strip-only day: remove the location IDs, preserve existing
+        // date/city/title AND events. Events come from the form-load
+        // snapshot (snap.existing.events); a concurrent write between
+        // load and submit would be silently overwritten here — accepted
+        // trade-off for a single-user personal app.
         const mergedLocIds = (snap.existing.locationIds ?? []).filter(
           id => !snap.removeLocIds.has(id),
         );
@@ -534,6 +537,7 @@ export function EditItineraryPage() {
 
   const isDataLoading = daysLoading || locationsLoading;
   const isNotFound = isValidDay && !daysLoading && dayData === null;
+  const isInvalidParam = !isValidDay;
 
   return (
     <main className="pt-20 min-h-dvh">
@@ -557,7 +561,7 @@ export function EditItineraryPage() {
       </AnimatePresence>
 
       <div className="max-w-3xl mx-auto px-4 py-12">
-        {isNotFound && (
+        {(isNotFound || isInvalidParam) && (
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
