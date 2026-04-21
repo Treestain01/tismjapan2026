@@ -12,6 +12,15 @@ export function useCreateItinerary() {
   // so in-session retries converge onto the same server row (server dedups
   // locationIds on append, and createLocation is only called when
   // locationCreatedRef.current is false).
+  //
+  // Known limitation (explicit, not silent): a cross-session retry (user
+  // reloads the tab before completion) bypasses completedDaysRef and
+  // would duplicate events on days that had already succeeded — the
+  // server has no event identity and does not dedup events. For this
+  // single-user personal app the cost is a few duplicate event rows on
+  // affected days, which can be cleaned up by editing that day. If this
+  // ever becomes important, add locationId to ItineraryEvent and dedup
+  // server-side.
   const locationIdRef = useRef<string>(crypto.randomUUID());
   const completedDaysRef = useRef<Set<number>>(new Set());
   const locationCreatedRef = useRef<boolean>(false);

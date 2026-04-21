@@ -76,6 +76,7 @@ export function EventsList({
                     onChangeDay?.(event.id, parseInt(e.target.value, 10))
                   }
                   aria-label={dayAriaLabel}
+                  aria-describedby={daySelectorDisabled ? 'events-day-selector-hint' : undefined}
                   aria-disabled={daySelectorDisabled}
                   disabled={daySelectorDisabled}
                   title={daySelectorDisabled ? dayDisabledHint : undefined}
@@ -127,7 +128,7 @@ export function EventsList({
       </AnimatePresence>
 
       {showDaySelector && daySelectorDisabled && dayDisabledHint && (
-        <p className="text-xs text-muted">{dayDisabledHint}</p>
+        <p id="events-day-selector-hint" className="text-xs text-muted">{dayDisabledHint}</p>
       )}
 
       <motion.button

@@ -103,3 +103,18 @@ export function clampEventDay(eventDay: number, range: number[]): number {
   if (eventDay > max) return max;
   return eventDay;
 }
+
+/**
+ * Renders a day option label for the event-day dropdown.
+ * Format: "Day 21 · Dec 10"
+ *
+ * Uses UTC formatting with en-AU locale to match the trip's South-East Asia
+ * context; month is three-letter short form.
+ */
+export function formatDayOptionLabel(day: number): string {
+  const iso = dayNumberToDate(day);
+  const date = new Date(iso + 'T12:00:00Z');
+  const month = date.toLocaleDateString('en-AU', { month: 'short', timeZone: 'UTC' });
+  const d = date.getUTCDate();
+  return `Day ${day} · ${month} ${d}`;
+}

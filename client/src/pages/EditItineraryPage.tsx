@@ -16,6 +16,7 @@ import {
   dayNumberToDate,
   expandRange,
   clampEventDay,
+  formatDayOptionLabel,
 } from '../utils/dayRange';
 import { addMessages } from '../messages/add.messages';
 import { editMessages } from '../messages/edit.messages';
@@ -73,14 +74,6 @@ const inputClass =
   'w-full bg-surface border border-bg rounded-lg px-3 py-2.5 text-sm text-text-base placeholder:text-muted outline-none focus:ring-2 focus:ring-primary/50 transition-all';
 const sectionHeadingClass =
   'text-xs font-semibold uppercase tracking-wider text-muted mb-4';
-
-function formatDayOptionLabel(day: number): string {
-  const iso = dayNumberToDate(day);
-  const date = new Date(iso + 'T12:00:00Z');
-  const month = date.toLocaleDateString('en-AU', { month: 'short', timeZone: 'UTC' });
-  const d = date.getUTCDate();
-  return `Day ${day} · ${month} ${d}`;
-}
 
 function tryExpandRange(startDate: string, endDate: string): number[] | null {
   if (!startDate || !endDate) return null;
@@ -462,6 +455,12 @@ export function EditItineraryPage() {
     // Place events onto the day they're assigned to. Only days that are in
     // addLocIds (i.e. receiving locations) should receive events from the form —
     // we intentionally drop events targeting days that are being stripped.
+    //
+    // Events are NOT deduped server-side. If a previous submit partially
+    // succeeded (wrote events to some days), a re-submit will duplicate
+    // those events on already-written days. For this single-user personal
+    // app we accept this — see useCreateItinerary's note on the same
+    // limitation and future fix.
     for (const evt of form.events) {
       if (!evt.time && !evt.label) continue;
       const snap = byDay.get(evt.day);

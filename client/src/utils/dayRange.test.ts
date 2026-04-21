@@ -5,6 +5,7 @@ import {
   expandRange,
   formatDayList,
   clampEventDay,
+  formatDayOptionLabel,
   DEPARTURE_DATE,
   RETURN_DATE,
   TRIP_FIRST_DAY,
@@ -142,5 +143,20 @@ describe('clampEventDay', () => {
   });
   it('empty range throws', () => {
     expect(() => clampEventDay(22, [])).toThrow(/empty/i);
+  });
+});
+
+describe('formatDayOptionLabel', () => {
+  it('renders "Day 21 · Dec 10"', () => {
+    expect(formatDayOptionLabel(21)).toBe('Day 21 · Dec 10');
+  });
+  it('renders "Day 1 · Nov 20" (departure)', () => {
+    expect(formatDayOptionLabel(1)).toBe('Day 1 · Nov 20');
+  });
+  it('renders "Day 26 · Dec 15" (return)', () => {
+    expect(formatDayOptionLabel(26)).toBe('Day 26 · Dec 15');
+  });
+  it('throws on day out of range', () => {
+    expect(() => formatDayOptionLabel(0)).toThrow(/out of range/i);
   });
 });

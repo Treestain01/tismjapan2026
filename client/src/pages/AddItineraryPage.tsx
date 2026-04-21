@@ -14,6 +14,7 @@ import {
   dayNumberToDate,
   expandRange,
   clampEventDay,
+  formatDayOptionLabel,
 } from '../utils/dayRange';
 import { addMessages } from '../messages/add.messages';
 import type { LocationCategory, AddItineraryPayload, CreateItineraryDayBody } from '../types';
@@ -46,14 +47,6 @@ const REASSIGNED_CLEAR_MS = 4000;
 const labelClass = 'block text-sm font-medium text-text-base mb-1.5';
 const inputClass =
   'w-full bg-surface border border-bg rounded-lg px-3 py-2.5 text-sm text-text-base placeholder:text-muted outline-none focus:ring-2 focus:ring-primary/50 transition-all';
-
-function formatDayOptionLabel(day: number): string {
-  const iso = dayNumberToDate(day);
-  const date = new Date(iso + 'T12:00:00Z');
-  const month = date.toLocaleDateString('en-AU', { month: 'short', timeZone: 'UTC' });
-  const d = date.getUTCDate();
-  return `Day ${day} · ${month} ${d}`;
-}
 
 export function AddItineraryPage() {
   const navigate = useNavigate();
