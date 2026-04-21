@@ -7,24 +7,18 @@ import type { AddItineraryPayload } from '../types';
 export function useCreateItinerary() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Persists across retries while the hook is mounted so events are not
-  // re-sent on days that already succeeded (server has no event identity
-  // and does not dedup events).
+
+  // Stable id for the location being created; regenerated only on full success
+  // so in-session retries converge onto the same server row (server dedups
+  // locationIds on append, and createLocation is only called when
+  // locationCreatedRef.current is false).
+  const locationIdRef = useRef<string>(crypto.randomUUID());
   const completedDaysRef = useRef<Set<number>>(new Set());
   const locationCreatedRef = useRef<boolean>(false);
-  const lastLocationIdRef = useRef<string | null>(null);
 
   const submit = async (payload: AddItineraryPayload): Promise<void> => {
     setIsLoading(true);
     setError(null);
-
-    // If the location id changed between calls (e.g. user edits form then retries),
-    // reset retry tracking.
-    if (lastLocationIdRef.current && lastLocationIdRef.current !== payload.location.id) {
-      completedDaysRef.current = new Set();
-      locationCreatedRef.current = false;
-    }
-    lastLocationIdRef.current = payload.location.id;
 
     try {
       // addCity is idempotent (server no-ops on duplicates).
@@ -36,7 +30,7 @@ export function useCreateItinerary() {
         locationCreatedRef.current = true;
       }
 
-      // Sequential per-day POST so that failures halt predictably.
+      // Sequential per-day POST so failures halt predictably.
       // Server dedups locationIds (see itinerary.repository.ts addLocation).
       for (const dayBody of payload.days) {
         if (completedDaysRef.current.has(dayBody.day)) continue;
@@ -44,12 +38,13 @@ export function useCreateItinerary() {
         completedDaysRef.current.add(dayBody.day);
       }
 
-      // Full success — reset so a new Add action starts clean.
+      // Full success — regenerate id and reset refs so a new Add action
+      // starts from a clean slate.
+      locationIdRef.current = crypto.randomUUID();
       completedDaysRef.current = new Set();
       locationCreatedRef.current = false;
-      lastLocationIdRef.current = null;
     } catch (e) {
-      const msg = (e as Error).message;
+      const msg = e instanceof Error ? e.message : String(e);
       setError(msg);
       throw e;
     } finally {
@@ -57,5 +52,5 @@ export function useCreateItinerary() {
     }
   };
 
-  return { submit, isLoading, error };
+  return { submit, isLoading, error, locationId: locationIdRef.current };
 }

@@ -1,4 +1,4 @@
-import { useState, useMemo, useId, useRef } from 'react';
+import { useState, useMemo, useId, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useExtractLocation } from '../hooks/useExtractLocation';
@@ -72,6 +72,16 @@ export function AddItineraryPage() {
   const [toast, setToast] = useState<ToastState | null>(null);
   const [reassignedIds, setReassignedIds] = useState<Set<string>>(new Set());
   const reassignTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const navigateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (reassignTimerRef.current) clearTimeout(reassignTimerRef.current);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (navigateTimerRef.current) clearTimeout(navigateTimerRef.current);
+    };
+  }, []);
 
   const extraction = useExtractLocation();
   const creation = useCreateItinerary();
@@ -106,7 +116,8 @@ export function AddItineraryPage() {
 
   const showToast = (message: string, type: 'success' | 'error') => {
     setToast({ message, type });
-    setTimeout(() => setToast(null), 4000);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 4000);
   };
 
   const flashReassigned = (ids: string[]) => {
@@ -233,7 +244,7 @@ export function AddItineraryPage() {
       return;
     }
 
-    const locationId = crypto.randomUUID();
+    const locationId = creation.locationId;
     const title = form.title.trim();
     const city = form.city.trim();
 
@@ -277,9 +288,11 @@ export function AddItineraryPage() {
     try {
       await creation.submit(payload);
       showToast(addMessages.successToast, 'success');
-      setTimeout(() => navigate('/itinerary'), REDIRECT_DELAY_MS);
+      if (navigateTimerRef.current) clearTimeout(navigateTimerRef.current);
+      navigateTimerRef.current = setTimeout(() => navigate('/itinerary'), REDIRECT_DELAY_MS);
     } catch (err) {
-      showToast((err as Error).message ?? addMessages.errorToast, 'error');
+      const msg = err instanceof Error ? err.message : addMessages.errorToast;
+      showToast(msg, 'error');
     }
   };
 
@@ -457,6 +470,7 @@ export function AddItineraryPage() {
                 dayOptions={dayOptions}
                 reassignedEventIds={reassignedIds}
                 reassignedPillLabel={addMessages.eventsReassignedPill}
+                addDisabled={dayOptions.length === 0}
               />
             </div>
 

@@ -30,6 +30,7 @@ interface EventsListProps {
   dayDisabledHint?: string;
   reassignedEventIds?: ReadonlySet<string>;
   reassignedPillLabel?: string;
+  addDisabled?: boolean;
 }
 
 export function EventsList({
@@ -49,6 +50,7 @@ export function EventsList({
   dayDisabledHint,
   reassignedEventIds,
   reassignedPillLabel,
+  addDisabled,
 }: EventsListProps) {
   const showDaySelector = Boolean(dayOptions);
   const daySelectorDisabled = showDaySelector && (dayOptions?.length ?? 0) === 0;
@@ -131,10 +133,11 @@ export function EventsList({
       <motion.button
         type="button"
         onClick={onAdd}
-        whileHover={{ scale: 1.02 }}
-        className="flex items-center gap-1.5 text-sm text-muted hover:text-text-base transition-colors cursor-pointer py-1"
+        disabled={addDisabled}
+        whileHover={addDisabled ? undefined : { scale: 1.02 }}
+        className="flex items-center gap-1.5 text-sm text-muted hover:text-text-base transition-colors cursor-pointer py-1 disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:text-muted"
       >
-        <motion.span whileHover={{ rotate: 90 }} transition={{ duration: 0.2 }}>
+        <motion.span whileHover={addDisabled ? undefined : { rotate: 90 }} transition={{ duration: 0.2 }}>
           <Plus size={16} />
         </motion.span>
         {addButtonLabel}
