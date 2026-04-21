@@ -1,7 +1,6 @@
 export const addMessages = {
   pageTitle: 'Add to Itinerary',
   pageSubtitle: 'Plan your next stop',
-  dateLabel: 'Date of visit',
   dateFromLabel: 'From',
   dateToLabel: 'To',
   dayBadgePrefix: 'Day',
