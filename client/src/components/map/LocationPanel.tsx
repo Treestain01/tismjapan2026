@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, MapPin, Clock, DollarSign, Calendar, ExternalLink } from 'lucide-react';
 import { Badge } from '../ui/Badge';
 import { categoryConfig } from '../../utils/categoryConfig';
+import { formatDayList } from '../../utils/dayRange';
 import { useCurrencyRate } from '../../hooks/useCurrencyRate';
 import { parseJPY, formatAUDCents } from '../../utils/currency';
 import { mapMessages } from '../../messages/map.messages';
@@ -162,7 +163,7 @@ function PanelContent({ location, config, onClose }: PanelContentProps) {
               <div>
                 <p className="text-xs text-muted font-medium">{mapMessages.panelDays}</p>
                 <p className="text-text-base text-sm">
-                  {location.itineraryDays.map(d => `Day ${d}`).join(', ')}
+                  {formatDayList(location.itineraryDays)}
                 </p>
               </div>
             </div>

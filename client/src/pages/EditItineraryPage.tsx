@@ -1,26 +1,33 @@
-import { useState, useEffect, useId } from 'react';
+import { useState, useEffect, useId, useRef } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useItinerary } from '../hooks/useItinerary';
 import { useLocations } from '../hooks/useLocations';
 import { useUpdateItinerary } from '../hooks/useUpdateItinerary';
 import { MapsUrlInput } from '../components/add/MapsUrlInput';
-import { EventsList } from '../components/add/EventsList';
+import { EventsList, type DayOption } from '../components/add/EventsList';
 import { EmptyState } from '../components/ui/EmptyState';
 import { SkeletonLoader } from '../components/ui/SkeletonLoader';
 import { categoryConfig } from '../utils/categoryConfig';
 import { extractLocation } from '../api/extract.api';
+import {
+  DEPARTURE_DATE,
+  RETURN_DATE,
+  dayNumberToDate,
+  expandRange,
+  clampEventDay,
+  formatDayOptionLabel,
+} from '../utils/dayRange';
 import { addMessages } from '../messages/add.messages';
 import { editMessages } from '../messages/edit.messages';
-import type { LocationCategory, UpdateItineraryPayload, UpdateLocationBody } from '../types';
-
-const DEPARTURE = new Date('2026-11-20');
-
-function dateToDayNumber(dateStr: string): number {
-  const d = new Date(dateStr);
-  const diff = Math.floor((d.getTime() - DEPARTURE.getTime()) / (1000 * 60 * 60 * 24));
-  return diff + 1;
-}
+import type {
+  LocationCategory,
+  UpdateItineraryPayload,
+  UpdateLocationBody,
+  CreateItineraryDayBody,
+  UpdateItineraryDayBody,
+  ItineraryDay,
+} from '../types';
 
 type ExtractionState = 'idle' | 'loading' | 'success' | 'error';
 
@@ -35,13 +42,22 @@ interface LocationEntry {
   coordsSource: 'existing' | 'extracted';
   extractState: ExtractionState;
   extractError: string | null;
+  startDate: string;
+  endDate: string;
+  originalDays: number[];
+}
+
+interface FormEvent {
+  id: string;
+  day: number;
+  time: string;
+  label: string;
 }
 
 interface FormState {
-  date: string;
   dayTitle: string;
   city: string;
-  events: { id: string; time: string; label: string }[];
+  events: FormEvent[];
   locations: LocationEntry[];
 }
 
@@ -52,11 +68,21 @@ interface ToastState {
 
 const CATEGORY_OPTIONS = Object.keys(categoryConfig) as LocationCategory[];
 const REDIRECT_DELAY_MS = 1200;
+const REASSIGNED_CLEAR_MS = 4000;
 const labelClass = 'block text-sm font-medium text-text-base mb-1.5';
 const inputClass =
   'w-full bg-surface border border-bg rounded-lg px-3 py-2.5 text-sm text-text-base placeholder:text-muted outline-none focus:ring-2 focus:ring-primary/50 transition-all';
 const sectionHeadingClass =
   'text-xs font-semibold uppercase tracking-wider text-muted mb-4';
+
+function tryExpandRange(startDate: string, endDate: string): number[] | null {
+  if (!startDate || !endDate) return null;
+  try {
+    return expandRange(startDate, endDate);
+  } catch {
+    return null;
+  }
+}
 
 export function EditItineraryPage() {
   const { day: dayParam } = useParams<{ day: string }>();
@@ -72,7 +98,6 @@ export function EditItineraryPage() {
   const dayData = isValidDay ? (allDays?.find(d => d.day === dayNumber) ?? null) : null;
 
   const [form, setForm] = useState<FormState>({
-    date: '',
     dayTitle: '',
     city: '',
     events: [],
@@ -81,12 +106,24 @@ export function EditItineraryPage() {
   const [prefilled, setPrefilled] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
+  const [reassignedIds, setReassignedIds] = useState<Set<string>>(new Set());
+  const reassignTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const navigateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (reassignTimerRef.current) clearTimeout(reassignTimerRef.current);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (navigateTimerRef.current) clearTimeout(navigateTimerRef.current);
+    };
+  }, []);
 
   const update = useUpdateItinerary();
 
-  // Pre-fill form once both itinerary and location data are loaded
+  // Pre-fill form from itinerary + locations data.
   useEffect(() => {
-    if (prefilled || !dayData || !allLocations) return;
+    if (prefilled || !dayData || !allLocations || !allDays) return;
 
     const dayLocations = dayData.locationIds
       .map(id => allLocations.find(l => l.id === id))
@@ -94,6 +131,9 @@ export function EditItineraryPage() {
 
     const locationEntries: LocationEntry[] = dayLocations.map(loc => {
       const mapsUrl = loc.externalLinks.find(e => e.label === 'Google Maps')?.url ?? '';
+      const sortedDays = [...loc.itineraryDays].sort((a, b) => a - b);
+      const startDay = sortedDays[0] ?? dayNumber;
+      const endDay = sortedDays[sortedDays.length - 1] ?? dayNumber;
       return {
         id: loc.id,
         name: loc.name,
@@ -105,24 +145,59 @@ export function EditItineraryPage() {
         coordsSource: 'existing',
         extractState: 'success',
         extractError: null,
+        startDate: dayNumberToDate(startDay),
+        endDate: dayNumberToDate(endDay),
+        originalDays: sortedDays,
       };
     });
 
+    // Build the full event list from all days touched by the loaded locations
+    // plus the URL day itself (defence: even if locations' ranges drift out
+    // of sync with the URL day, the URL day's events still load).
+    const loadedDaySet = new Set<number>([dayNumber]);
+    for (const loc of dayLocations) {
+      for (const d of loc.itineraryDays) loadedDaySet.add(d);
+    }
+    const events: FormEvent[] = [];
+    for (const d of Array.from(loadedDaySet).sort((a, b) => a - b)) {
+      const day = allDays.find(x => x.day === d);
+      if (!day?.events) continue;
+      for (const evt of day.events) {
+        events.push({
+          id: crypto.randomUUID(),
+          day: d,
+          time: evt.time,
+          label: evt.label,
+        });
+      }
+    }
+
     setForm({
-      date: dayData.date,
       dayTitle: dayData.title,
       city: dayData.city,
-      events: (dayData.events ?? []).map(e => ({ ...e, id: crypto.randomUUID() })),
+      events,
       locations: locationEntries,
     });
     setPrefilled(true);
-  }, [dayData, allLocations, prefilled]);
+  }, [dayData, allDays, allLocations, prefilled, dayNumber]);
 
-  const computedDayNumber = form.date ? dateToDayNumber(form.date) : null;
+  const flashReassigned = (ids: string[]) => {
+    if (ids.length === 0) return;
+    setReassignedIds(prev => {
+      const next = new Set(prev);
+      ids.forEach(id => next.add(id));
+      return next;
+    });
+    if (reassignTimerRef.current) clearTimeout(reassignTimerRef.current);
+    reassignTimerRef.current = setTimeout(() => {
+      setReassignedIds(new Set());
+    }, REASSIGNED_CLEAR_MS);
+  };
 
   const showToast = (message: string, type: 'success' | 'error') => {
     setToast({ message, type });
-    setTimeout(() => setToast(null), 4000);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 4000);
   };
 
   // ── Day-level field handlers ──────────────────────────────────────────────
@@ -134,10 +209,27 @@ export function EditItineraryPage() {
     setForm(prev => ({ ...prev, [key]: value }));
   };
 
+  // ── Event handlers ────────────────────────────────────────────────────────
+
+  const dayOptions: DayOption[] = (() => {
+    const daySet = new Set<number>([dayNumber]);
+    for (const loc of form.locations) {
+      const r = tryExpandRange(loc.startDate, loc.endDate);
+      if (r) r.forEach(d => daySet.add(d));
+    }
+    return Array.from(daySet)
+      .sort((a, b) => a - b)
+      .map(day => ({ day, label: formatDayOptionLabel(day) }));
+  })();
+
   const handleAddEvent = () => {
+    const defaultDay = dayOptions[0]?.day ?? dayNumber;
     setForm(prev => ({
       ...prev,
-      events: [...prev.events, { id: crypto.randomUUID(), time: '', label: '' }],
+      events: [
+        ...prev.events,
+        { id: crypto.randomUUID(), day: defaultDay, time: '', label: '' },
+      ],
     }));
   };
 
@@ -149,6 +241,13 @@ export function EditItineraryPage() {
     setForm(prev => ({
       ...prev,
       events: prev.events.map(e => (e.id === id ? { ...e, [field]: value } : e)),
+    }));
+  };
+
+  const handleChangeEventDay = (id: string, day: number) => {
+    setForm(prev => ({
+      ...prev,
+      events: prev.events.map(e => (e.id === id ? { ...e, day } : e)),
     }));
   };
 
@@ -165,6 +264,40 @@ export function EditItineraryPage() {
         l.id !== locId ? l : { ...l, [field]: value },
       ),
     }));
+  };
+
+  const handleLocationRangeChange = (
+    locId: string,
+    field: 'startDate' | 'endDate',
+    value: string,
+  ) => {
+    setForm(prev => {
+      const updatedLocations = prev.locations.map(l => {
+        if (l.id !== locId) return l;
+        const next = { ...l, [field]: value };
+        if (field === 'startDate') {
+          if (!next.endDate || next.endDate < value) next.endDate = value;
+        }
+        return next;
+      });
+
+      // After the range change, recompute valid day set and clamp events.
+      const nextSet = new Set<number>([dayNumber]);
+      for (const l of updatedLocations) {
+        const r = tryExpandRange(l.startDate, l.endDate);
+        if (r) r.forEach(d => nextSet.add(d));
+      }
+      const nextDays = Array.from(nextSet);
+      const reassignedHere: string[] = [];
+      const nextEvents = prev.events.map(e => {
+        if (nextDays.includes(e.day)) return e;
+        const clamped = clampEventDay(e.day, nextDays);
+        reassignedHere.push(e.id);
+        return { ...e, day: clamped };
+      });
+      if (reassignedHere.length) flashReassigned(reassignedHere);
+      return { ...prev, locations: updatedLocations, events: nextEvents };
+    });
   };
 
   const handleLocationMapsUrlChange = (locId: string, url: string) => {
@@ -226,10 +359,6 @@ export function EditItineraryPage() {
     e.preventDefault();
     setValidationError(null);
 
-    if (!form.date) {
-      setValidationError(addMessages.validationDateRequired);
-      return;
-    }
     if (!form.dayTitle.trim()) {
       setValidationError(addMessages.validationTitleRequired);
       return;
@@ -239,60 +368,167 @@ export function EditItineraryPage() {
       return;
     }
     for (const loc of form.locations) {
+      if (!loc.startDate || !loc.endDate) {
+        setValidationError(addMessages.validationDateRequired);
+        return;
+      }
+      try {
+        expandRange(loc.startDate, loc.endDate);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setValidationError(
+          /before start/i.test(msg)
+            ? addMessages.validationRangeInverted
+            : addMessages.validationRangeOutOfTrip,
+        );
+        return;
+      }
       if (loc.coordsSource === 'extracted' && loc.extractState !== 'success') {
         setValidationError(addMessages.validationMapsRequired);
         return;
       }
     }
-    if (!dayData) return;
+    if (!dayData || !allDays) return;
 
-    const newDay = dateToDayNumber(form.date);
+    // For each location: compute new range + diff.
+    interface LocationPlan {
+      id: string;
+      body: UpdateLocationBody;
+      oldDays: number[];
+      newDays: number[];
+    }
+    const plans: LocationPlan[] = form.locations.map(loc => {
+      const newDays = expandRange(loc.startDate, loc.endDate);
+      return {
+        id: loc.id,
+        body: {
+          name: loc.name.trim(),
+          category: loc.category,
+          coordinates: loc.coordinates,
+          city: form.city.trim(),
+          summary: loc.name.trim(),
+          description: loc.name.trim(),
+          address: loc.address,
+          openingHours: null,
+          estimatedCost: null,
+          itineraryDays: newDays,
+          imageUrls: [],
+          externalLinks: loc.mapsUrl
+            ? [{ label: 'Google Maps', url: loc.mapsUrl }]
+            : [],
+        },
+        oldDays: loc.originalDays,
+        newDays,
+      };
+    });
 
-    const locationUpdates = form.locations.map<{ id: string; body: UpdateLocationBody }>(loc => ({
-      id: loc.id,
-      body: {
-        name: loc.name.trim(),
-        category: loc.category,
-        coordinates: loc.coordinates,
-        city: form.city.trim(),
-        summary: loc.name.trim(),
-        description: loc.name.trim(),
-        address: loc.address,
-        openingHours: null,
-        estimatedCost: null,
-        itineraryDays: [newDay],
-        imageUrls: [],
-        externalLinks: loc.mapsUrl
-          ? [{ label: 'Google Maps', url: loc.mapsUrl }]
-          : [],
-      },
-    }));
+    // Build a map from day → { locIds to add, locIds to remove, events }.
+    interface DaySnapshot {
+      existing: ItineraryDay | null;
+      addLocIds: Set<string>;
+      removeLocIds: Set<string>;
+      events: { time: string; label: string }[];
+    }
+    const byDay = new Map<number, DaySnapshot>();
+    const ensure = (d: number): DaySnapshot => {
+      let snap = byDay.get(d);
+      if (!snap) {
+        snap = {
+          existing: allDays.find(x => x.day === d) ?? null,
+          addLocIds: new Set(),
+          removeLocIds: new Set(),
+          events: [],
+        };
+        byDay.set(d, snap);
+      }
+      return snap;
+    };
+
+    // Collect add/remove sets per day from each location plan.
+    for (const plan of plans) {
+      for (const d of plan.newDays) ensure(d).addLocIds.add(plan.id);
+      for (const d of plan.oldDays) {
+        if (!plan.newDays.includes(d)) ensure(d).removeLocIds.add(plan.id);
+      }
+    }
+
+    // Place events onto the day they're assigned to. Only days that are in
+    // addLocIds (i.e. receiving locations) should receive events from the form —
+    // we intentionally drop events targeting days that are being stripped.
+    //
+    // Events are NOT deduped server-side. If a previous submit partially
+    // succeeded (wrote events to some days), a re-submit will duplicate
+    // those events on already-written days. For this single-user personal
+    // app we accept this — see useCreateItinerary's note on the same
+    // limitation and future fix.
+    for (const evt of form.events) {
+      if (!evt.time && !evt.label) continue;
+      const snap = byDay.get(evt.day);
+      if (!snap) continue; // defensive; shouldn't happen after clamping
+      if (snap.addLocIds.size === 0) continue; // day is a strip-only day
+      snap.events.push({ time: evt.time, label: evt.label });
+    }
+
+    // Build payloads.
+    const daysToPersist: CreateItineraryDayBody[] = [];
+    const daysToStrip: { day: number; body: UpdateItineraryDayBody }[] = [];
+
+    for (const [day, snap] of byDay) {
+      if (snap.addLocIds.size > 0) {
+        const existingLocIds = snap.existing?.locationIds ?? [];
+        const mergedLocIds = Array.from(
+          new Set(
+            [...existingLocIds, ...snap.addLocIds]
+              .filter(id => !snap.removeLocIds.has(id)),
+          ),
+        );
+        const dayDate = snap.existing?.date ?? dayNumberToDate(day);
+        const dayTitle = day === dayNumber ? form.dayTitle.trim() : (snap.existing?.title ?? form.dayTitle.trim());
+        const dayCity = day === dayNumber ? form.city.trim() : (snap.existing?.city ?? form.city.trim());
+        daysToPersist.push({
+          day,
+          date: dayDate,
+          city: dayCity,
+          title: dayTitle,
+          locationIds: mergedLocIds,
+          events: snap.events,
+        });
+      } else if (snap.removeLocIds.size > 0 && snap.existing) {
+        // Strip-only day: remove the location IDs, preserve existing
+        // date/city/title AND events. Events come from the form-load
+        // snapshot (snap.existing.events); a concurrent write between
+        // load and submit would be silently overwritten here — accepted
+        // trade-off for a single-user personal app.
+        const mergedLocIds = (snap.existing.locationIds ?? []).filter(
+          id => !snap.removeLocIds.has(id),
+        );
+        daysToStrip.push({
+          day,
+          body: {
+            date: snap.existing.date,
+            city: snap.existing.city,
+            title: snap.existing.title,
+            locationIds: mergedLocIds,
+            events: snap.existing.events ?? [],
+          },
+        });
+      }
+    }
 
     const payload: UpdateItineraryPayload = {
-      locationUpdates,
-      oldDay: dayNumber,
-      newDay,
-      oldDayDate: dayData.date,
-      oldDayCity: dayData.city,
-      oldDayTitle: dayData.title,
-      oldDayLocationIds: dayData.locationIds,
-      day: {
-        date: form.date,
-        city: form.city.trim(),
-        title: form.dayTitle.trim(),
-        locationIds: form.locations.map(l => l.id),
-        events: form.events
-          .filter(e => e.time || e.label)
-          .map(e => ({ time: e.time, label: e.label })),
-      },
+      locationUpdates: plans.map(p => ({ id: p.id, body: p.body, oldDays: p.oldDays })),
+      daysToPersist,
+      daysToStrip,
     };
 
     try {
       await update.submit(payload);
       showToast(editMessages.successToast, 'success');
-      setTimeout(() => navigate('/itinerary'), REDIRECT_DELAY_MS);
-    } catch (e) {
-      showToast((e as Error).message ?? editMessages.errorToast, 'error');
+      if (navigateTimerRef.current) clearTimeout(navigateTimerRef.current);
+      navigateTimerRef.current = setTimeout(() => navigate('/itinerary'), REDIRECT_DELAY_MS);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : editMessages.errorToast;
+      showToast(msg, 'error');
     }
   };
 
@@ -300,10 +536,10 @@ export function EditItineraryPage() {
 
   const isDataLoading = daysLoading || locationsLoading;
   const isNotFound = isValidDay && !daysLoading && dayData === null;
+  const isInvalidParam = !isValidDay;
 
   return (
     <main className="pt-20 min-h-dvh">
-      {/* Toast */}
       <AnimatePresence>
         {toast && (
           <motion.div
@@ -324,8 +560,7 @@ export function EditItineraryPage() {
       </AnimatePresence>
 
       <div className="max-w-3xl mx-auto px-4 py-12">
-        {/* Not found */}
-        {isNotFound && (
+        {(isNotFound || isInvalidParam) && (
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -382,25 +617,16 @@ export function EditItineraryPage() {
                   </div>
                 ) : (
                   <>
-                    {/* Date + editing badge */}
+                    {/* Read-only day date + editing badge */}
                     <div>
-                      <label htmlFor="date" className={labelClass}>
-                        {addMessages.dateLabel}
-                      </label>
+                      <p className={labelClass}>{editMessages.dayDateReadOnlyLabel}</p>
                       <div className="flex items-center gap-3">
-                        <input
-                          id="date"
-                          type="date"
-                          value={form.date}
-                          min="2026-11-20"
-                          onChange={e => handleDayField('date', e.target.value)}
-                          className={`${inputClass} flex-1`}
-                        />
-                        {computedDayNumber !== null && (
-                          <span className="flex-shrink-0 inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold text-white bg-accent">
-                            {editMessages.editingBadgePrefix} {computedDayNumber}
-                          </span>
-                        )}
+                        <div className="flex-1 bg-surface border border-bg rounded-lg px-3 py-2.5 text-sm text-muted">
+                          {dayData?.date}
+                        </div>
+                        <span className="flex-shrink-0 inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold text-white bg-accent">
+                          {editMessages.editingBadgePrefix} {dayNumber}
+                        </span>
                       </div>
                     </div>
 
@@ -442,12 +668,19 @@ export function EditItineraryPage() {
                         onAdd={handleAddEvent}
                         onRemove={handleRemoveEvent}
                         onChange={handleChangeEvent}
+                        onChangeDay={handleChangeEventDay}
                         addButtonLabel={addMessages.eventsAddButton}
                         timePlaceholder={addMessages.eventsTimePlaceholder}
                         labelPlaceholder={addMessages.eventsLabelPlaceholder}
                         removeAriaLabel={addMessages.eventsRemoveAriaLabel}
                         timeAriaLabel={addMessages.eventsTimeAriaLabel}
                         descriptionAriaLabel={addMessages.eventsDescriptionAriaLabel}
+                        dayAriaLabel={addMessages.eventsDayAriaLabel}
+                        dayDisabledHint={addMessages.eventsDayDisabledHint}
+                        dayOptions={dayOptions}
+                        reassignedEventIds={reassignedIds}
+                        reassignedPillLabel={addMessages.eventsReassignedPill}
+                        addDisabled={dayOptions.length === 0}
                       />
                     </div>
                   </>
@@ -543,6 +776,51 @@ export function EditItineraryPage() {
                               </select>
                             </div>
 
+                            {/* Range */}
+                            <div>
+                              <p className={labelClass}>{editMessages.locationRangeLabel}</p>
+                              <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                  <label
+                                    htmlFor={`loc-from-${loc.id}`}
+                                    className="block text-xs font-medium text-muted mb-1"
+                                  >
+                                    {editMessages.editRangeFromLabel}
+                                  </label>
+                                  <input
+                                    id={`loc-from-${loc.id}`}
+                                    type="date"
+                                    value={loc.startDate}
+                                    min={DEPARTURE_DATE}
+                                    max={RETURN_DATE}
+                                    onChange={e =>
+                                      handleLocationRangeChange(loc.id, 'startDate', e.target.value)
+                                    }
+                                    className={inputClass}
+                                  />
+                                </div>
+                                <div>
+                                  <label
+                                    htmlFor={`loc-to-${loc.id}`}
+                                    className="block text-xs font-medium text-muted mb-1"
+                                  >
+                                    {editMessages.editRangeToLabel}
+                                  </label>
+                                  <input
+                                    id={`loc-to-${loc.id}`}
+                                    type="date"
+                                    value={loc.endDate}
+                                    min={loc.startDate || DEPARTURE_DATE}
+                                    max={RETURN_DATE}
+                                    onChange={e =>
+                                      handleLocationRangeChange(loc.id, 'endDate', e.target.value)
+                                    }
+                                    className={inputClass}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+
                             {/* Maps URL */}
                             <MapsUrlInput
                               value={loc.mapsUrl}
@@ -559,7 +837,6 @@ export function EditItineraryPage() {
                               hint={addMessages.mapsUrlHint}
                             />
 
-                            {/* Coordinates confirmation */}
                             {(loc.coordsSource === 'existing' ||
                               loc.extractState === 'success') && (
                               <p className="text-xs text-muted font-mono">
