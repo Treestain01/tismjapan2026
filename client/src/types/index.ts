@@ -88,8 +88,8 @@ export interface ExtractedLocation {
 }
 
 export interface AddItineraryPayload {
-  day: CreateItineraryDayBody;
   location: CreateLocationBody;
+  days: CreateItineraryDayBody[]; // one per day in the range
 }
 
 export interface UpdateLocationBody {
@@ -116,12 +116,13 @@ export interface UpdateItineraryDayBody {
 }
 
 export interface UpdateItineraryPayload {
-  locationUpdates: Array<{ id: string; body: UpdateLocationBody }>;
-  oldDay: number;
-  newDay: number;
-  oldDayDate: string;
-  oldDayCity: string;
-  oldDayTitle: string;
-  oldDayLocationIds: string[];
-  day: UpdateItineraryDayBody;
+  locationUpdates: { id: string; body: UpdateLocationBody; oldDays: number[] }[];
+  // Days to write (create or PUT). Each element is a full day body that includes
+  // the edited location IDs that should be on that day plus any pre-existing
+  // locations on that day (merged at build time by the caller).
+  daysToPersist: CreateItineraryDayBody[];
+  // Days to strip edited locations from (the locations' old range minus the
+  // new range). Each entry carries the full day body with locationIds already
+  // filtered to exclude removed locations, and events preserved.
+  daysToStrip: { day: number; body: UpdateItineraryDayBody }[];
 }
