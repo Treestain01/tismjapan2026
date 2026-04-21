@@ -28,5 +28,56 @@
         "url": "https://maps.google.com/?q=Hoshino+Resorts+KAI+Yufuin"
       }
     ]
+  },
+  {
+    "id": "66f81804-9447-4f68-a276-9b8c563ddd19",
+    "name": "Mizuho PayPay Dome FUKUOKA",
+    "category": "attraction",
+    "coordinates": {
+      "lng": 130.3595483,
+      "lat": 33.5953942
+    },
+    "city": "Fukuoka",
+    "summary": "Mizuho PayPay Dome FUKUOKA",
+    "description": "Mizuho PayPay Dome FUKUOKA",
+    "address": "Mizuho PayPay Dome FUKUOKA",
+    "openingHours": null,
+    "estimatedCost": null,
+    "itineraryDays": [
+      10
+    ],
+    "imageUrls": [],
+    "externalLinks": [
+      {
+        "label": "Google Maps",
+        "url": "https://www.google.com/maps/place/Mizuho+PayPay+Dome+FUKUOKA/@33.5953942,130.3595483,17z/data=!3m2!4b1!5s0x3541924ce2fcda0b:0x768df7c877217e53!4m6!3m5!1s0x3541924d02e6b64b:0xb79cd978d2ed54c2!8m2!3d33.5953942!4d130.3621232!16zL20vMDR2Zjk0?authuser=0&entry=tts&g_ep=EgoyMDI2MDQwOC4wIPu8ASoASAFQAw%3D%3D&skid=83ee3c40-bd51-45da-a962-4187e42b3e19"
+      }
+    ]
+  },
+  {
+    "id": "041b7607-9a5d-4266-93c2-b06f99e586db",
+    "name": "Hoshino Resorts KAI Unzen",
+    "category": "accommodation",
+    "coordinates": {
+      "lng": 130.2607964,
+      "lat": 32.741173
+    },
+    "city": "Nagasaki",
+    "summary": "Hoshino Resorts KAI Unzen",
+    "description": "Hoshino Resorts KAI Unzen",
+    "address": "Hoshino Resorts KAI Unzen",
+    "openingHours": null,
+    "estimatedCost": null,
+    "itineraryDays": [
+      14,
+      15
+    ],
+    "imageUrls": [],
+    "externalLinks": [
+      {
+        "label": "Google Maps",
+        "url": "https://www.google.com/maps/place/Hoshino+Resorts+KAI+Unzen/@32.741173,130.2607964,18z/data=!4m9!3m8!1s0x35400d6a7da118a7:0x899c462c45e5bd54!5m2!4m1!1i2!8m2!3d32.741582!4d130.2615576!16s%2Fg%2F11t25p35d4?entry=ttu&g_ep=EgoyMDI2MDQxNS4wIKXMDSoASAFQAw%3D%3D"
+      }
+    ]
   }
 ]

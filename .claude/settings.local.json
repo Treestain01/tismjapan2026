@@ -37,7 +37,14 @@
       "Bash(printenv DATABASE_URL)",
       "Bash(powershell -Command \"[System.Environment]::GetEnvironmentVariable\\(''DATABASE_URL'', ''User''\\); [System.Environment]::GetEnvironmentVariable\\(''DATABASE_URL'', ''Machine''\\)\")",
       "Bash(node -e \"const p=require\\(''''./server/node_modules/tsx/package.json''''\\); console.log\\(''''tsx version:'''', p.version\\)\")",
-      "Bash(grep -h \"FROM\\\\|INTO\\\\|UPDATE\\\\|TABLE\" D:/repos/tism-japan-2026/server/src/repositories/*.repository.ts)"
+      "Bash(grep -h \"FROM\\\\|INTO\\\\|UPDATE\\\\|TABLE\" D:/repos/tism-japan-2026/server/src/repositories/*.repository.ts)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git checkout *)",
+      "Bash(git -C \"D:/repos/tism-japan-2026\" add client/src/components/add/EventsList.tsx)",
+      "Bash(git -C \"D:/repos/tism-japan-2026\" status)",
+      "Bash(git *)",
+      "Bash(gh pr *)"
     ]
   }
 }

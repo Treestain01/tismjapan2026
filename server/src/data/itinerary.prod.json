@@ -4,10 +4,18 @@
     "date": "2026-12-10",
     "city": "Yufuin",
     "title": "Yufuin — KAI Ryokan",
-    "locationIds": ["yuf-001"],
+    "locationIds": [
+      "yuf-001"
+    ],
     "events": [
-      { "time": "15:00", "label": "Check-in at KAI Yufuin" },
-      { "time": "17:30", "label": "Kaiseki dinner at KAI Yufuin" }
+      {
+        "time": "15:00",
+        "label": "Check-in at KAI Yufuin"
+      },
+      {
+        "time": "17:30",
+        "label": "Kaiseki dinner at KAI Yufuin"
+      }
     ]
   },
   {
@@ -15,10 +23,61 @@
     "date": "2026-12-11",
     "city": "Yufuin",
     "title": "Yufuin — Departure",
-    "locationIds": ["yuf-001"],
+    "locationIds": [
+      "yuf-001",
+      "041b7607-9a5d-4266-93c2-b06f99e586db"
+    ],
     "events": [
-      { "time": "08:30", "label": "Breakfast at KAI Yufuin" },
-      { "time": "12:00", "label": "Checkout from KAI Yufuin" }
+      {
+        "time": "08:30",
+        "label": "Breakfast at KAI Yufuin"
+      },
+      {
+        "time": "12:00",
+        "label": "Checkout from KAI Yufuin"
+      },
+      {
+        "time": "14:30",
+        "label": "Check-in at Hotel"
+      },
+      {
+        "time": "19:30",
+        "label": "Dinner at Hotel"
+      }
+    ]
+  },
+  {
+    "day": 10,
+    "date": "2026-11-29",
+    "city": "Fukuoka",
+    "title": "Mizuho PayPay Dome FUKUOKA",
+    "locationIds": [
+      "66f81804-9447-4f68-a276-9b8c563ddd19"
+    ],
+    "events": [
+      {
+        "time": "17:00",
+        "label": "YOASOBI Concert Start"
+      }
+    ]
+  },
+  {
+    "day": 15,
+    "date": "2026-12-04",
+    "city": "Nagasaki",
+    "title": "Hoshino Resorts KAI Unzen",
+    "locationIds": [
+      "041b7607-9a5d-4266-93c2-b06f99e586db"
+    ],
+    "events": [
+      {
+        "time": "08:30",
+        "label": "Breakfast at Hotel"
+      },
+      {
+        "time": "11:00",
+        "label": "Check-out of Hotel"
+      }
     ]
   }
 ]
