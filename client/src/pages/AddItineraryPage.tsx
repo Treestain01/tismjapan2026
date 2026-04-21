@@ -1,31 +1,38 @@
-import { useState, useId } from 'react';
+import { useState, useMemo, useId, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useExtractLocation } from '../hooks/useExtractLocation';
 import { useCreateItinerary } from '../hooks/useCreateItinerary';
 import { useTrip } from '../hooks/useTrip';
 import { MapsUrlInput } from '../components/add/MapsUrlInput';
-import { EventsList } from '../components/add/EventsList';
+import { EventsList, type DayOption } from '../components/add/EventsList';
 import { ExtractedLocationCard } from '../components/add/ExtractedLocationCard';
 import { categoryConfig } from '../utils/categoryConfig';
+import {
+  DEPARTURE_DATE,
+  RETURN_DATE,
+  dayNumberToDate,
+  expandRange,
+  clampEventDay,
+} from '../utils/dayRange';
 import { addMessages } from '../messages/add.messages';
-import type { LocationCategory, AddItineraryPayload } from '../types';
+import type { LocationCategory, AddItineraryPayload, CreateItineraryDayBody } from '../types';
 
-const DEPARTURE = new Date('2026-11-20');
-
-function dateToDayNumber(dateStr: string): number {
-  const d = new Date(dateStr);
-  const diff = Math.floor((d.getTime() - DEPARTURE.getTime()) / (1000 * 60 * 60 * 24));
-  return diff + 1;
+interface FormEvent {
+  id: string;
+  day: number;   // day number within the current range
+  time: string;
+  label: string;
 }
 
 interface FormState {
-  date: string;
+  startDate: string;
+  endDate: string;
   title: string;
   city: string;
   category: LocationCategory;
   mapsUrl: string;
-  events: { id: string; time: string; label: string }[];
+  events: FormEvent[];
 }
 
 interface ToastState {
@@ -35,16 +42,26 @@ interface ToastState {
 
 const CATEGORY_OPTIONS = Object.keys(categoryConfig) as LocationCategory[];
 const REDIRECT_DELAY_MS = 1200;
+const REASSIGNED_CLEAR_MS = 4000;
 const labelClass = 'block text-sm font-medium text-text-base mb-1.5';
 const inputClass =
   'w-full bg-surface border border-bg rounded-lg px-3 py-2.5 text-sm text-text-base placeholder:text-muted outline-none focus:ring-2 focus:ring-primary/50 transition-all';
+
+function formatDayOptionLabel(day: number): string {
+  const iso = dayNumberToDate(day);
+  const date = new Date(iso + 'T12:00:00Z');
+  const month = date.toLocaleDateString('en-AU', { month: 'short', timeZone: 'UTC' });
+  const d = date.getUTCDate();
+  return `Day ${day} · ${month} ${d}`;
+}
 
 export function AddItineraryPage() {
   const navigate = useNavigate();
   const formId = useId();
 
   const [form, setForm] = useState<FormState>({
-    date: '',
+    startDate: '',
+    endDate: '',
     title: '',
     city: '',
     category: 'attraction',
@@ -53,27 +70,115 @@ export function AddItineraryPage() {
   });
   const [validationError, setValidationError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
+  const [reassignedIds, setReassignedIds] = useState<Set<string>>(new Set());
+  const reassignTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const extraction = useExtractLocation();
   const creation = useCreateItinerary();
   const { data: tripData } = useTrip();
 
   const existingCities = tripData?.cities ?? [];
-  const dayNumber = form.date ? dateToDayNumber(form.date) : null;
+
+  const rangeDays = useMemo<number[] | null>(() => {
+    if (!form.startDate || !form.endDate) return null;
+    try {
+      return expandRange(form.startDate, form.endDate);
+    } catch {
+      return null;
+    }
+  }, [form.startDate, form.endDate]);
+
+  const dayOptions = useMemo<DayOption[]>(
+    () =>
+      rangeDays?.map(day => ({ day, label: formatDayOptionLabel(day) })) ?? [],
+    [rangeDays],
+  );
+
+  const rangeBadgeText = useMemo<string | null>(() => {
+    if (!rangeDays || rangeDays.length === 0) return null;
+    if (rangeDays.length === 1) {
+      return `${addMessages.dayBadgePrefix} ${rangeDays[0]} ${addMessages.rangeBadgeSingleSuffix}`;
+    }
+    const first = rangeDays[0];
+    const last = rangeDays[rangeDays.length - 1];
+    return `${addMessages.dayBadgePrefix} ${first} → ${addMessages.dayBadgePrefix} ${last} · ${rangeDays.length} ${addMessages.rangeBadgeMultiSuffix}`;
+  }, [rangeDays]);
 
   const showToast = (message: string, type: 'success' | 'error') => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 4000);
   };
 
+  const flashReassigned = (ids: string[]) => {
+    if (ids.length === 0) return;
+    setReassignedIds(prev => {
+      const next = new Set(prev);
+      ids.forEach(id => next.add(id));
+      return next;
+    });
+    if (reassignTimerRef.current) clearTimeout(reassignTimerRef.current);
+    reassignTimerRef.current = setTimeout(() => {
+      setReassignedIds(new Set());
+    }, REASSIGNED_CLEAR_MS);
+  };
+
   const handleFieldChange = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm(prev => ({ ...prev, [key]: value }));
   };
 
+  const handleStartDateChange = (value: string) => {
+    setForm(prev => {
+      const nextEnd = !prev.endDate || prev.endDate < value ? value : prev.endDate;
+      const nextRange = (() => {
+        try {
+          return value && nextEnd ? expandRange(value, nextEnd) : null;
+        } catch {
+          return null;
+        }
+      })();
+      if (!nextRange) {
+        return { ...prev, startDate: value, endDate: nextEnd };
+      }
+      const reassignedHere: string[] = [];
+      const nextEvents = prev.events.map(e => {
+        const clamped = clampEventDay(e.day, nextRange);
+        if (clamped !== e.day) reassignedHere.push(e.id);
+        return { ...e, day: clamped };
+      });
+      if (reassignedHere.length) flashReassigned(reassignedHere);
+      return { ...prev, startDate: value, endDate: nextEnd, events: nextEvents };
+    });
+  };
+
+  const handleEndDateChange = (value: string) => {
+    setForm(prev => {
+      const nextRange = (() => {
+        try {
+          return prev.startDate && value ? expandRange(prev.startDate, value) : null;
+        } catch {
+          return null;
+        }
+      })();
+      if (!nextRange) return { ...prev, endDate: value };
+      const reassignedHere: string[] = [];
+      const nextEvents = prev.events.map(e => {
+        const clamped = clampEventDay(e.day, nextRange);
+        if (clamped !== e.day) reassignedHere.push(e.id);
+        return { ...e, day: clamped };
+      });
+      if (reassignedHere.length) flashReassigned(reassignedHere);
+      return { ...prev, endDate: value, events: nextEvents };
+    });
+  };
+
   const handleAddEvent = () => {
+    const defaultDay = rangeDays?.[0] ?? 0;
     setForm(prev => ({
       ...prev,
-      events: [...prev.events, { id: crypto.randomUUID(), time: '', label: '' }],
+      events: [
+        ...prev.events,
+        { id: crypto.randomUUID(), day: defaultDay, time: '', label: '' },
+      ],
     }));
   };
 
@@ -88,12 +193,31 @@ export function AddItineraryPage() {
     }));
   };
 
+  const handleChangeEventDay = (id: string, day: number) => {
+    setForm(prev => ({
+      ...prev,
+      events: prev.events.map(e => (e.id === id ? { ...e, day } : e)),
+    }));
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setValidationError(null);
 
-    if (!form.date) {
+    if (!form.startDate || !form.endDate) {
       setValidationError(addMessages.validationDateRequired);
+      return;
+    }
+    let days: number[];
+    try {
+      days = expandRange(form.startDate, form.endDate);
+    } catch (err) {
+      const msg = (err as Error).message;
+      if (/before start/i.test(msg)) {
+        setValidationError(addMessages.validationRangeInverted);
+      } else {
+        setValidationError(addMessages.validationRangeOutOfTrip);
+      }
       return;
     }
     if (!form.title.trim()) {
@@ -109,43 +233,53 @@ export function AddItineraryPage() {
       return;
     }
 
-    const day = dateToDayNumber(form.date);
     const locationId = crypto.randomUUID();
+    const title = form.title.trim();
+    const city = form.city.trim();
+
+    // Group events by day.
+    const eventsByDay = new Map<number, { time: string; label: string }[]>();
+    for (const evt of form.events) {
+      if (!evt.time && !evt.label) continue;
+      const bucket = eventsByDay.get(evt.day) ?? [];
+      bucket.push({ time: evt.time, label: evt.label });
+      eventsByDay.set(evt.day, bucket);
+    }
+
+    const dayBodies: CreateItineraryDayBody[] = days.map(day => ({
+      day,
+      date: dayNumberToDate(day),
+      city,
+      title,
+      locationIds: [locationId],
+      events: eventsByDay.get(day) ?? [],
+    }));
 
     const payload: AddItineraryPayload = {
       location: {
         id: locationId,
-        name: form.title.trim(),
+        name: title,
         category: form.category,
         coordinates: extraction.data.coordinates,
-        city: form.city.trim(),
-        summary: form.title.trim(),
-        description: form.title.trim(),
+        city,
+        summary: title,
+        description: title,
         address: extraction.data.address,
         openingHours: null,
         estimatedCost: null,
-        itineraryDays: [day],
+        itineraryDays: days,
         imageUrls: [],
         externalLinks: [{ label: 'Google Maps', url: form.mapsUrl }],
       },
-      day: {
-        day,
-        date: form.date,
-        city: form.city.trim(),
-        title: form.title.trim(),
-        locationIds: [locationId],
-        events: form.events
-          .filter(e => e.time || e.label)
-          .map(e => ({ time: e.time, label: e.label })),
-      },
+      days: dayBodies,
     };
 
     try {
       await creation.submit(payload);
       showToast(addMessages.successToast, 'success');
       setTimeout(() => navigate('/itinerary'), REDIRECT_DELAY_MS);
-    } catch (e) {
-      showToast((e as Error).message ?? addMessages.errorToast, 'error');
+    } catch (err) {
+      showToast((err as Error).message ?? addMessages.errorToast, 'error');
     }
   };
 
@@ -201,26 +335,45 @@ export function AddItineraryPage() {
             transition={{ duration: 0.5, delay: 0.15 }}
             className="space-y-6 rounded-xl bg-white/10 dark:bg-black/40 backdrop-blur-md border border-white/20 shadow-xl p-6"
           >
-            {/* Date + day badge */}
+            {/* Date range */}
             <div>
-              <label htmlFor="date" className={labelClass}>
-                {addMessages.dateLabel}
-              </label>
-              <div className="flex items-center gap-3">
-                <input
-                  id="date"
-                  type="date"
-                  value={form.date}
-                  min="2026-11-20"
-                  onChange={e => handleFieldChange('date', e.target.value)}
-                  className={`${inputClass} flex-1`}
-                />
-                {dayNumber !== null && (
-                  <span className="flex-shrink-0 inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold text-white bg-primary">
-                    {addMessages.dayBadgePrefix} {dayNumber}
-                  </span>
-                )}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="date-from" className={labelClass}>
+                    {addMessages.dateFromLabel}
+                  </label>
+                  <input
+                    id="date-from"
+                    type="date"
+                    value={form.startDate}
+                    min={DEPARTURE_DATE}
+                    max={RETURN_DATE}
+                    onChange={e => handleStartDateChange(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="date-to" className={labelClass}>
+                    {addMessages.dateToLabel}
+                  </label>
+                  <input
+                    id="date-to"
+                    type="date"
+                    value={form.endDate}
+                    min={form.startDate || DEPARTURE_DATE}
+                    max={RETURN_DATE}
+                    onChange={e => handleEndDateChange(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
               </div>
+              {rangeBadgeText && (
+                <div className="mt-2">
+                  <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold text-white bg-primary">
+                    {rangeBadgeText}
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Title */}
@@ -292,12 +445,18 @@ export function AddItineraryPage() {
                 onAdd={handleAddEvent}
                 onRemove={handleRemoveEvent}
                 onChange={handleChangeEvent}
+                onChangeDay={handleChangeEventDay}
                 addButtonLabel={addMessages.eventsAddButton}
                 timePlaceholder={addMessages.eventsTimePlaceholder}
                 labelPlaceholder={addMessages.eventsLabelPlaceholder}
                 removeAriaLabel={addMessages.eventsRemoveAriaLabel}
                 timeAriaLabel={addMessages.eventsTimeAriaLabel}
                 descriptionAriaLabel={addMessages.eventsDescriptionAriaLabel}
+                dayAriaLabel={addMessages.eventsDayAriaLabel}
+                dayDisabledHint={addMessages.eventsDayDisabledHint}
+                dayOptions={dayOptions}
+                reassignedEventIds={reassignedIds}
+                reassignedPillLabel={addMessages.eventsReassignedPill}
               />
             </div>
 
@@ -335,7 +494,7 @@ export function AddItineraryPage() {
             </motion.div>
           </aside>
 
-          {/* Preview — mobile (below form, only when successful) */}
+          {/* Preview — mobile */}
           <AnimatePresence>
             {extraction.state === 'success' && (
               <motion.div

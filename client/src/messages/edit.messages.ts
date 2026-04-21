@@ -22,6 +22,10 @@ export const editMessages = {
   dayInfoLabel: 'Day Information',
   locationsLabel: 'Locations',
   locationLabel: 'Location',
+  locationRangeLabel: 'Stay dates',
+  editRangeFromLabel: 'From',
+  editRangeToLabel: 'To',
+  dayDateReadOnlyLabel: 'Date',
 
   // Not found state
   notFoundTitle: 'Day not found',

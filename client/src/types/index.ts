@@ -88,8 +88,8 @@ export interface ExtractedLocation {
 }
 
 export interface AddItineraryPayload {
-  day: CreateItineraryDayBody;
   location: CreateLocationBody;
+  days: CreateItineraryDayBody[]; // one per day in the range
 }
 
 export interface UpdateLocationBody {
