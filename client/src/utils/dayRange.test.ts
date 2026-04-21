@@ -18,6 +18,12 @@ describe('constants', () => {
     expect(TRIP_FIRST_DAY).toBe(1);
     expect(TRIP_LAST_DAY).toBe(26);
   });
+  it('TRIP_LAST_DAY matches RETURN_DATE', () => {
+    expect(dateToDayNumber(RETURN_DATE)).toBe(TRIP_LAST_DAY);
+  });
+  it('TRIP_FIRST_DAY matches DEPARTURE_DATE', () => {
+    expect(dateToDayNumber(DEPARTURE_DATE)).toBe(TRIP_FIRST_DAY);
+  });
 });
 
 describe('dateToDayNumber', () => {
@@ -38,6 +44,15 @@ describe('dateToDayNumber', () => {
   });
   it('invalid date string throws', () => {
     expect(() => dateToDayNumber('not-a-date')).toThrow(/invalid date/i);
+  });
+  it('invalid calendar date (Feb 30) throws', () => {
+    expect(() => dateToDayNumber('2026-02-30')).toThrow(/invalid date/i);
+  });
+  it('invalid calendar date (Nov 31 would wrap to Dec 1) throws', () => {
+    expect(() => dateToDayNumber('2026-11-31')).toThrow(/invalid date/i);
+  });
+  it('invalid calendar date (month 13) throws', () => {
+    expect(() => dateToDayNumber('2026-13-01')).toThrow(/invalid date/i);
   });
 });
 

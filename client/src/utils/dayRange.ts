@@ -14,6 +14,13 @@ function parseDateUTC(dateStr: string): Date {
   const iso = `${y}-${m}-${d}T12:00:00Z`;
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) throw new Error(`Invalid date: ${dateStr}`);
+  if (
+    date.getUTCFullYear() !== Number(y) ||
+    date.getUTCMonth() + 1 !== Number(m) ||
+    date.getUTCDate() !== Number(d)
+  ) {
+    throw new Error(`Invalid date: ${dateStr}`);
+  }
   return date;
 }
 
@@ -78,6 +85,16 @@ export function formatDayList(days: number[]): string {
     .join(', ');
 }
 
+/**
+ * Clamps `eventDay` into the closed interval [min(range), max(range)].
+ *
+ * Note: this clamps to the RANGE BOUNDS, not to membership. Given a
+ * non-contiguous range like [21, 23], an input of 22 returns 22 even though
+ * 22 is not in the input array. In this codebase, callers always pass
+ * contiguous ranges produced by `expandRange`, so bounds == membership.
+ *
+ * Throws if `range` is empty.
+ */
 export function clampEventDay(eventDay: number, range: number[]): number {
   if (range.length === 0) throw new Error('Cannot clamp against an empty range');
   const min = Math.min(...range);
