@@ -79,9 +79,12 @@ async function jsonAddLocation(
   const all = await jsonFindAll();
   const idx = all.findIndex(d => d.day === day);
   if (idx === -1) throw new Error(`Day ${day} not found`);
+  const mergedLocationIds = Array.from(
+    new Set([...all[idx].locationIds, ...locationIds]),
+  );
   all[idx] = {
     ...all[idx],
-    locationIds: [...all[idx].locationIds, ...locationIds],
+    locationIds: mergedLocationIds,
     events: [...(all[idx].events ?? []), ...events],
   };
   writeFileSync(JSON_PATH, JSON.stringify(all, null, 2));
@@ -136,7 +139,11 @@ export const itineraryRepository = {
       try {
         await sql`
           UPDATE itinerary_days
-          SET location_ids = array_cat(location_ids, ${locationIds}::text[])
+          SET location_ids = (
+            SELECT ARRAY(
+              SELECT DISTINCT unnest(location_ids || ${locationIds}::text[])
+            )
+          )
           WHERE day = ${day}
         `;
         // Append new events after existing ones — find current max sort_order
